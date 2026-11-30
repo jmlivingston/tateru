@@ -117,16 +117,20 @@ It runs across the whole workspace, not only changed files:
 1. `npm run lint:fix` – ESLint with autofix; unfixable errors fail the run.
 2. `npm run format` – Prettier writes formatting changes.
 3. `npm test`
-4. Lint and formatting fixes are committed and pushed to the source branch.
-5. When the push to `main` merged a pull request, the minor version of
-   `@tateru/cli` and `@tateru/docs` is incremented and committed. The two
-   versions are kept the same: if the push already raised one of them, the
-   other is set to match and nothing is incremented on top.
+4. On pull requests, `@tateru/cli` and `@tateru/docs` are set to a minor bump
+   of `main`'s version. The two versions are kept the same: if the branch
+   already raised one of them, the other is set to match and nothing is
+   incremented on top. Re-runs do not bump twice.
+5. On pull requests, fixes and the version change are committed and pushed to
+   the pull request branch, so they reach `main` with the merge.
 6. For pushes to `main`, the documentation is built and deployed.
 
-Any failure blocks building and publishing. Branch protection must permit the
-workflow's push; fork pull requests must commit fixes locally.
-Pushes made with `GITHUB_TOKEN` do not trigger another workflow run.
+`main` only accepts changes through pull requests, so CI never pushes to it; on
+`main` a needed lint or formatting fix fails the run instead. Any failure blocks
+building and publishing. Fork pull requests must commit fixes locally and are
+not version bumped. Pushes made with `GITHUB_TOKEN` do not trigger another
+workflow run. If `main` moves on while a pull request is open, re-run its CI
+before merging so the version is bumped past `main` again.
 
 To pause publishing, set `DOCS_PUBLISH_ENABLED` to `'false'` in
 `.github/workflows/docs.yml`. Builds still run; set it back to `'true'` to resume.

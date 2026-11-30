@@ -20,11 +20,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: read
     env:
       HUSKY: '0'
       BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
-      CAN_PUSH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+      # Only same-repository pull request branches can be pushed to; main and forks cannot.
+      CAN_PUSH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +48,8 @@ jobs:
       - name: Test
         run: npm test
 
+      # main only accepts changes through pull requests, so fixes and version bumps are committed to the
+      # pull request branch and arrive on main with the merge. On main itself any needed fix fails the run.
       - name: Commit lint and formatting fixes
         run: |
           if git diff --quiet; then
@@ -61,36 +63,33 @@ jobs:
           git add -u
           git commit -m "Apply lint and formatting fixes"
 
-      - name: Check whether this push merged a pull request
-        id: merge
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'any(.[]; .merged_at != null)')
-          echo "merged=$merged" >> "$GITHUB_OUTPUT"
-
-      # Package versions are kept in step. If the push already raised one, the rest are set to match it
-      # and nothing is incremented on top; otherwise every package gets a minor bump.
+      # Package versions are kept in step and compared with main. If the branch already raised one, the
+      # rest are set to match it and nothing is incremented on top; otherwise every package is set to a
+      # minor bump of main's version. Re-running after main moves on bumps again past main.
       - name: Bump minor versions
-        if: steps.merge.outputs.merged == 'true'
-        env:
-          BEFORE: ${{ github.event.before }}
+        if: github.event_name == 'pull_request'
         run: |
+          if [ "$CAN_PUSH" != 'true' ]; then
+            echo "::warning::Pull requests from forks are not version bumped. Bump the versions before or after merging."
+            exit 0
+          fi
           version() { git show "$1:$2" 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version" 2>/dev/null || true; }
           newest() { sort -V | tail -n1; }
-          git fetch --quiet --depth=1 origin "$BEFORE" "$GITHUB_SHA"
+          git fetch --quiet --depth=1 origin "$GITHUB_BASE_REF"
+          base=$(git rev-parse FETCH_HEAD)
           raised=false
           for pkg in packages/*/package.json; do
-            before=$(version "$BEFORE" "$pkg")
-            pushed=$(version "$GITHUB_SHA" "$pkg")
-            if [ -n "$before" ] && [ "$before" != "$pushed" ] && [ "$(printf '%s\n' "$before" "$pushed" | newest)" = "$pushed" ]; then
-              echo "$pkg: raised from $before to $pushed in this push"
+            onbase=$(version "$base" "$pkg")
+            onbranch=$(node -p "require('./$pkg').version")
+            if [ -n "$onbase" ] && [ "$onbase" != "$onbranch" ] && [ "$(printf '%s\n' "$onbase" "$onbranch" | newest)" = "$onbranch" ]; then
+              echo "$pkg: raised from $onbase on $GITHUB_BASE_REF to $onbranch"
               raised=true
             fi
           done
-          target=$(for pkg in packages/*/package.json; do node -p "require('./$pkg').version"; done | newest)
-          if [ "$raised" = false ]; then
+          if [ "$raised" = true ]; then
+            target=$(for pkg in packages/*/package.json; do node -p "require('./$pkg').version"; done | newest)
+          else
+            target=$(for pkg in packages/*/package.json; do version "$base" "$pkg"; done | newest)
             IFS=. read -r major minor _ <<< "$target"
             target="$major.$((minor + 1)).0"
           fi
@@ -102,7 +101,7 @@ jobs:
           fi
 
       - name: Push commits
-        if: env.CAN_PUSH == 'true'
+        if: github.event_name == 'pull_request' && env.CAN_PUSH == 'true'
         run: |
           if [ "$(git rev-parse HEAD)" != "$START_SHA" ]; then
             git push origin "HEAD:refs/heads/$BRANCH"
