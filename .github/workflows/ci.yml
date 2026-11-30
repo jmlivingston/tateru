@@ -110,6 +110,8 @@ jobs:
 
   docs:
     name: Documentation
+    # Not built for pull requests, only once the change is on main.
+    if: github.event_name == 'push'
     needs: check
     permissions:
       contents: read

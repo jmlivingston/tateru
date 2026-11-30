@@ -105,9 +105,9 @@ Local development and preview use http://localhost:3000/tateru/.
 If port 3000 is occupied, the server reports an error rather than switching ports.
 
 In GitHub **Settings > Pages**, select **GitHub Actions** as the source.
-The documentation workflow builds pull requests and deploys pushes to `main`
-to https://jmlivingston.github.io/tateru/. It runs as the last job of the CI
-workflow and can also be run manually.
+The documentation workflow builds and deploys pushes to `main` to
+https://jmlivingston.github.io/tateru/. It runs as the last job of the CI
+workflow, is skipped for pull requests, and can also be run manually.
 
 ## Continuous integration
 
@@ -122,7 +122,7 @@ It runs across the whole workspace, not only changed files:
    `@tateru/cli` and `@tateru/docs` is incremented and committed. The two
    versions are kept the same: if the push already raised one of them, the
    other is set to match and nothing is incremented on top.
-6. The documentation is built, and deployed for pushes to `main`.
+6. For pushes to `main`, the documentation is built and deployed.
 
 Any failure blocks building and publishing. Branch protection must permit the
 workflow's push; fork pull requests must commit fixes locally.
