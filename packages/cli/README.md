@@ -11,7 +11,12 @@ npx @tateru/cli
 ```
 
 Tateru asks for a project name and creates a normalized child directory before
-scaffolding the workspace.
+scaffolding the workspace. If the directory already exists, it asks for
+confirmation before deleting its contents. Declining returns to the project-name
+prompt. If the directory is already a Tateru workspace, it also offers to add a
+component to it. A file or symlink at that path is never replaced. Nothing is
+created or deleted until every prompt has been answered, so cancelling leaves
+the existing directory untouched.
 
 1. **Framework**: React, Angular, Vue, Svelte or Solid.
 2. **Workspace**: creates an [Nx](https://nx.dev) component library and generates the first component with the workspace's own Nx generator:

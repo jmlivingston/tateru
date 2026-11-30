@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +16,12 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { content, fill } from '../src/content.js';
 import { detectLanguage, detectPackageManager, detectWorkspace, hasComponentsDir } from '../src/detect.js';
-import { createProjectDirectory, validateProjectName } from '../src/index.js';
+import {
+  createProjectDirectory,
+  getProjectDirectory,
+  projectDirectoryChoice,
+  validateProjectName,
+} from '../src/index.js';
 import { toKebab, toPascal, isValidName } from '../src/names.js';
 import {
   ensurePackageJson,
@@ -46,16 +53,55 @@ test('name helpers', () => {
   assert.equal(isValidName('Button'), true);
 });
 
-test('creates a normalized project directory and rejects existing paths', () => {
+test('creates a normalized project directory and only overwrites after consent', () => {
   const root = tmp();
-  assert.equal(validateProjectName(root, ''), content.validation.required);
-  assert.equal(validateProjectName(root, '1invalid'), content.validation.invalidName);
+  assert.equal(validateProjectName(''), content.validation.required);
+  assert.equal(validateProjectName('1invalid'), content.validation.invalidName);
+  assert.equal(getProjectDirectory(root, 'My Cool Project'), join(root, 'my-cool-project'));
+  assert.equal(validateProjectName('my cool project'), undefined);
 
   const project = createProjectDirectory(root, 'My Cool Project');
   assert.equal(project, join(root, 'my-cool-project'));
   assert.ok(statSync(project).isDirectory());
-  assert.equal(validateProjectName(root, 'my cool project'), 'my-cool-project already exists.');
-  assert.throws(() => createProjectDirectory(root, 'my cool project'), /already exists/);
+  writeFileSync(join(project, 'keep-until-confirmed.txt'), 'keep');
+  mkdirSync(join(project, 'nested/deep'), { recursive: true });
+  assert.throws(() => createProjectDirectory(root, 'my cool project'), { message: 'my-cool-project already exists.' });
+  assert.ok(existsSync(join(project, 'keep-until-confirmed.txt')));
+
+  const { ino } = statSync(project);
+  createProjectDirectory(root, 'my cool project', { overwrite: true });
+  assert.equal(statSync(project).ino, ino, 'the directory itself is kept');
+  assert.deepEqual(readdirSync(project), []);
+});
+
+test('never replaces a file or symlink at the project path', () => {
+  const root = tmp();
+  const notDirectory = { message: fill(content.validation.notDirectory, { path: 'my-app' }) };
+
+  writeFileSync(join(root, 'my-app'), 'a file');
+  assert.throws(() => createProjectDirectory(root, 'my app', { overwrite: true }), notDirectory);
+  assert.equal(readFileSync(join(root, 'my-app'), 'utf8'), 'a file');
+  rmSync(join(root, 'my-app'));
+
+  const target = join(root, 'target');
+  mkdirSync(target);
+  writeFileSync(join(target, 'keep.txt'), 'keep');
+  symlinkSync(target, join(root, 'my-app'));
+  assert.throws(() => createProjectDirectory(root, 'my app', { overwrite: true }), notDirectory);
+  assert.ok(lstatSync(join(root, 'my-app')).isSymbolicLink());
+  assert.ok(existsSync(join(target, 'keep.txt')));
+
+  rmSync(target, { recursive: true });
+  assert.throws(() => createProjectDirectory(root, 'my app'), notDirectory, 'dangling symlink');
+});
+
+test('project directory choice does not prompt for or touch a new path', async () => {
+  const root = tmp();
+  assert.deepEqual(await projectDirectoryChoice(root, 'New App'), {
+    projectDirectory: join(root, 'new-app'),
+    mode: 'create',
+  });
+  assert.equal(existsSync(join(root, 'new-app')), false);
 });
 
 test('detects no workspace in an empty directory', () => {

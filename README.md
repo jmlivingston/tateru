@@ -9,11 +9,15 @@ the directory where the new project directory should be created:
 npx jmlivingston/tateru
 ```
 
-Tateru first asks for a project name, creates a directory with that name, and
-then scaffolds the workspace inside it. Angular requires TypeScript; other
-frameworks support JavaScript or TypeScript. Storybook is offered for all except
-Solid. Run `npm run create-component -- --name=MyThing` inside a generated
-workspace to add another component.
+Tateru first asks for a project name and scaffolds the workspace in a directory
+with that name. If that directory already exists, it asks for confirmation
+before deleting its contents, or offers to add a component instead when the
+directory is already a Tateru workspace. Nothing is created or deleted until
+every prompt has been answered. Angular requires
+TypeScript; other frameworks support JavaScript or TypeScript. Storybook is
+offered for all except Solid. Run
+`npm run create-component -- --name=MyThing` inside a generated workspace to add
+another component.
 
 ## CLI workflow
 

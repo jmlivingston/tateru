@@ -3,6 +3,8 @@
   "cancelled": "Operation cancelled.",
   "prompts": {
     "projectName": "What is your project name?",
+    "overwriteProject": "{{path}} already exists. Delete its contents and continue?",
+    "existingWorkspace": "{{path}} is an existing Tateru workspace. What would you like to do?",
     "isMonorepo": "Will this be a monorepo?",
     "yes": "Yes",
     "no": "No",
@@ -22,6 +24,7 @@
     "invalidName": "Use letters, numbers, spaces, '-' or '_', starting with a letter.",
     "outsideRoot": "The directory must be inside the current directory.",
     "exists": "{{path}} already exists.",
+    "notDirectory": "{{path}} already exists and is not a directory. Choose a different name.",
     "noGenerators": "Found nx.json but no tateru generators. Run tateru in an empty directory.",
     "frameworkMismatch": "This workspace uses {{existing}}. Select that framework or start in a new directory.",
     "invalidFramework": "Unknown framework: {{framework}}.",
@@ -40,6 +43,7 @@
     "generated": "Generated {{name}}.",
     "generateFailed": "Generating the component failed. Run '{{command}}' in the workspace to retry.",
     "workspaceSummary": "Created the {{framework}} component {{name}} in {{path}}",
+    "directoryFailed": "Could not prepare {{path}}: {{reason}}",
     "languageDetected": "Detected {{language}} from your existing code."
   },
   "frameworks": {
@@ -68,6 +72,17 @@
       "label": "Solid",
       "workspace": true,
       "dependency": "solid-js"
+    }
+  },
+  "existingWorkspaceChoices": {
+    "reuse": {
+      "label": "Add a component to it"
+    },
+    "overwrite": {
+      "label": "Delete its contents and start over"
+    },
+    "rename": {
+      "label": "Choose a different name"
     }
   },
   "packageManagers": {

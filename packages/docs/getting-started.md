@@ -12,7 +12,9 @@ Storybook is not offered for Solid.
 
 ::: tip
 The project directory name is normalized to kebab-case. For example, `My Components` creates
-`my-components/`.
+`my-components/`. If that path already exists, Tateru asks before deleting its contents and continuing.
+Decline the overwrite to choose a different project name. If the path is already a Tateru workspace, you can
+add a component to it instead. Nothing is deleted until every prompt has been answered.
 :::
 
 ## Add another component
