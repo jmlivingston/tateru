@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Runs for the same branch queue up so each one starts from the commits the previous one pushed.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Format, lint, test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      HUSKY: '0'
+      BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      CAN_PUSH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: latest
+          cache: npm
+      - run: npm ci
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "START_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # Every target runs against the whole workspace (nx run-many), not only affected projects.
+      - name: Lint (with autofix)
+        run: npm run lint:fix
+      - name: Format
+        run: npm run format
+      - name: Test
+        run: npm test
+
+      - name: Commit lint and formatting fixes
+        run: |
+          if git diff --quiet; then
+            exit 0
+          fi
+          if [ "$CAN_PUSH" != 'true' ]; then
+            echo "::error::Lint or formatting fixes are required. Run npm run lint:fix and npm run format locally and commit the changes."
+            git diff --stat
+            exit 1
+          fi
+          git add -u
+          git commit -m "Apply lint and formatting fixes"
+
+      - name: Check whether this push merged a pull request
+        id: merge
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'any(.[]; .merged_at != null)')
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+
+      # Package versions are kept in step. If the push already raised one, the rest are set to match it
+      # and nothing is incremented on top; otherwise every package gets a minor bump.
+      - name: Bump minor versions
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          version() { git show "$1:$2" 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version" 2>/dev/null || true; }
+          newest() { sort -V | tail -n1; }
+          git fetch --quiet --depth=1 origin "$BEFORE" "$GITHUB_SHA"
+          raised=false
+          for pkg in packages/*/package.json; do
+            before=$(version "$BEFORE" "$pkg")
+            pushed=$(version "$GITHUB_SHA" "$pkg")
+            if [ -n "$before" ] && [ "$before" != "$pushed" ] && [ "$(printf '%s\n' "$before" "$pushed" | newest)" = "$pushed" ]; then
+              echo "$pkg: raised from $before to $pushed in this push"
+              raised=true
+            fi
+          done
+          target=$(for pkg in packages/*/package.json; do node -p "require('./$pkg').version"; done | newest)
+          if [ "$raised" = false ]; then
+            IFS=. read -r major minor _ <<< "$target"
+            target="$major.$((minor + 1)).0"
+          fi
+          echo "Setting every package to $target"
+          npm version "$target" --workspaces --no-git-tag-version --ignore-scripts --allow-same-version
+          if ! git diff --quiet; then
+            git add -u
+            git commit -m "Set package versions to $target"
+          fi
+
+      - name: Push commits
+        if: env.CAN_PUSH == 'true'
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$START_SHA" ]; then
+            git push origin "HEAD:refs/heads/$BRANCH"
+          fi
+
+  docs:
+    name: Documentation
+    # Not built for pull requests, only once the change is on main.
+    if: github.event_name == 'push'
+    needs: check
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml

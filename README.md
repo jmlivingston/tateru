@@ -79,6 +79,7 @@ npx nx run-many -t test
 
 ```sh
 npm run lint
+npm run lint:fix
 npm run format
 npm run format:check
 npm test
@@ -104,13 +105,27 @@ Local development and preview use http://localhost:3000/tateru/.
 If port 3000 is occupied, the server reports an error rather than switching ports.
 
 In GitHub **Settings > Pages**, select **GitHub Actions** as the source.
-The documentation workflow builds pull requests and deploys pushes to `main`
-to https://jmlivingston.github.io/tateru/. It can also be run manually.
+The documentation workflow builds and deploys pushes to `main` to
+https://jmlivingston.github.io/tateru/. It runs as the last job of the CI
+workflow, is skipped for pull requests, and can also be run manually.
 
-Before building, CI writes formatting changes and runs lint and tests. If these
-checks pass, it commits and pushes formatting changes to the source branch.
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`.
+It runs across the whole workspace, not only changed files:
+
+1. `npm run lint:fix` – ESLint with autofix; unfixable errors fail the run.
+2. `npm run format` – Prettier writes formatting changes.
+3. `npm test`
+4. Lint and formatting fixes are committed and pushed to the source branch.
+5. When the push to `main` merged a pull request, the minor version of
+   `@tateru/cli` and `@tateru/docs` is incremented and committed. The two
+   versions are kept the same: if the push already raised one of them, the
+   other is set to match and nothing is incremented on top.
+6. For pushes to `main`, the documentation is built and deployed.
+
 Any failure blocks building and publishing. Branch protection must permit the
-workflow's push; fork pull requests must commit formatting changes locally.
+workflow's push; fork pull requests must commit fixes locally.
 Pushes made with `GITHUB_TOKEN` do not trigger another workflow run.
 
 To pause publishing, set `DOCS_PUBLISH_ENABLED` to `'false'` in
