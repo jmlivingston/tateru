@@ -3,20 +3,30 @@
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
     "sharedGlobals": [
-{{#storybook}}
-      "{workspaceRoot}/.storybook/**/*",
-{{/storybook}}
-      "{workspaceRoot}/scripts/**/*"
+{{#tests}}
+      "{workspaceRoot}/scripts/test-setup.js",
+{{/tests}}
+      "{workspaceRoot}/scripts/copyCssPackage.js",
+      "{workspaceRoot}/tsconfig.json"
     ],
     "production": [
       "default",
       "!{projectRoot}/**/*.spec.ts",
-      "!{projectRoot}/**/*.stories.ts"
+      "!{projectRoot}/**/*.stories.ts",
+      "!{projectRoot}/tsconfig.spec.json",
+      "!{projectRoot}/vite.config.mjs"
     ]
   },
   "targetDefaults": {
+{{#tests}}
+    "test": {
+      "dependsOn": ["^build"]
+    },
+{{/tests}}
     "build": {
       "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
       "outputs": ["{workspaceRoot}/dist/{projectRoot}"]
     }
   },

@@ -1,44 +1,119 @@
 import react from '@vitejs/plugin-react';
-import { execFileSync } from 'child_process';
-import { copyFileSync, existsSync, readFileSync, readdirSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
-import { basename, dirname, resolve } from 'path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { findComponentPackage, listComponentPackages, listComponentStylesheetAliases } from './packageInfo.js';
+import { findComponentPackageByDir, listComponentStylesheetAliases, readComponentPackages } from './packageInfo.js';
+
+// Find a package by the exact directory of its own vite.config.mjs, scanning packages/ once.
+function loadOwnPackage(packageUrl, label) {
+  const packageDir = dirname(fileURLToPath(packageUrl));
+  const root = resolve(packageDir, '../..');
+  const packages = readComponentPackages({ root });
+  const pkg = findComponentPackageByDir(basename(packageDir), { packages });
+  if (!pkg) {
+    throw new Error(`No ${label} package found at ${packageDir}`);
+  }
+  return { packageDir, root, packages, pkg };
+}
+
+// Only for real builds: closeBundle also fires when a dev server closes, i.e. after every Vitest run.
+function copyPackageJsonPlugin(packageDir, distDir) {
+  return {
+    name: 'copy-package-json',
+    apply: 'build',
+    closeBundle(error) {
+      if (error) return;
+      copyFileSync(resolve(packageDir, 'package.json'), resolve(distDir, 'package.json'));
+    },
+  };
+}
+
+/**
+ * Emit the package's declarations with tsc's API. Sibling workspace packages are mapped to their
+ * TypeScript sources (their own .d.ts files exist only in dist, and maybe not yet), which puts those
+ * sources in the program, so rootDir is widened to the workspace and only the declarations of files
+ * under the package's own rootDir are written, to the package's own outDir.
+ */
+function emitTypes({ tsconfig, root, packages, pkg }) {
+  const ts = createRequire(import.meta.url)('typescript');
+  const formatHost = {
+    getCanonicalFileName: (fileName) => fileName,
+    getCurrentDirectory: () => root,
+    getNewLine: () => ts.sys.newLine,
+  };
+  const fail = (diagnostics) => {
+    const format = process.stdout.isTTY ? ts.formatDiagnosticsWithColorAndContext : ts.formatDiagnostics;
+    throw new Error(`Type declarations for ${pkg.npmName} failed:\n${format(diagnostics, formatHost)}`);
+  };
+
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    tsconfig,
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (diagnostic) => fail([diagnostic]) },
+  );
+  if (parsed.errors.length > 0) fail(parsed.errors);
+
+  const ownRootDir = parsed.options.rootDir ?? dirname(pkg.sourceEntry);
+  const ownOutDir = parsed.options.declarationDir ?? parsed.options.outDir ?? pkg.distDir;
+  // Never written to: emitted paths under it are remapped or dropped by writeFile below.
+  const virtualOutDir = join(root, 'dist', '.emit-types');
+  const ownVirtualOutDir = join(virtualOutDir, relative(root, ownRootDir));
+  const siblingPaths = Object.fromEntries(
+    packages.filter((p) => /\.tsx?$/.test(p.sourceEntry)).map((p) => [p.npmName, [p.sourceEntry]]),
+  );
+
+  const program = ts.createProgram({
+    rootNames: parsed.fileNames,
+    projectReferences: parsed.projectReferences,
+    options: {
+      ...parsed.options,
+      noEmit: false,
+      declaration: true,
+      emitDeclarationOnly: true,
+      rootDir: root,
+      outDir: virtualOutDir,
+      declarationDir: undefined,
+      paths: { ...siblingPaths, ...parsed.options.paths },
+    },
+  });
+  const emitResult = program.emit(undefined, (fileName, text) => {
+    const ownPath = relative(ownVirtualOutDir, fileName);
+    if (ownPath.startsWith('..') || isAbsolute(ownPath)) return;
+    const target = join(ownOutDir, ownPath);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  });
+
+  const diagnostics = ts.sortAndDeduplicateDiagnostics([
+    ...ts.getPreEmitDiagnostics(program),
+    ...emitResult.diagnostics,
+  ]);
+  if (diagnostics.length > 0) fail(diagnostics);
+}
 
 /**
  * Create the Vite config for a component package
  * @param {string} packageUrl - import.meta.url of the calling vite.config.mjs
  */
 export function createComponentViteConfig(packageUrl) {
-  const packageDir = dirname(fileURLToPath(packageUrl));
-  const root = resolve(packageDir, '../..');
-  const pkg = findComponentPackage(basename(packageDir), { root });
-  if (!pkg) {
-    throw new Error(`No component package found at ${packageDir}`);
-  }
-  const packageJson = JSON.parse(readFileSync(resolve(packageDir, 'package.json'), 'utf-8'));
-  const peerDeps = Object.keys(packageJson.peerDependencies ?? {});
-  const componentPackages = listComponentPackages({ root });
-  const sourceAliases = Object.fromEntries(componentPackages.map((p) => [p.npmName, p.sourceEntry]));
-  const stylesheetAliases = listComponentStylesheetAliases({ root });
+  const { packageDir, root, packages, pkg } = loadOwnPackage(packageUrl, 'component');
+  const peerDeps = Object.keys(pkg.packageJson.peerDependencies ?? {});
+  const sourceAliases = Object.fromEntries(packages.map((p) => [p.npmName, p.sourceEntry]));
+  const stylesheetAliases = listComponentStylesheetAliases({ root, packages });
 
   return {
     plugins: [
       react(),
-      {
-        name: 'copy-package-json',
-        closeBundle() {
-          copyFileSync(resolve(packageDir, 'package.json'), resolve(pkg.distDir, 'package.json'));
-        },
-      },
+      copyPackageJsonPlugin(packageDir, pkg.distDir),
       {
         name: 'emit-types',
-        closeBundle() {
+        apply: 'build',
+        closeBundle(error) {
+          if (error) return;
           const tsconfig = resolve(packageDir, 'tsconfig.json');
           if (!existsSync(tsconfig)) return;
-          const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
-          execFileSync(process.execPath, [tsc, '--project', tsconfig], { stdio: 'inherit' });
+          emitTypes({ tsconfig, root, packages, pkg });
         },
       },
     ],
@@ -75,14 +150,7 @@ export function createComponentViteConfig(packageUrl) {
 }
 
 export function createCssViteConfig(packageUrl) {
-  const packageDir = dirname(fileURLToPath(packageUrl));
-  const root = resolve(packageDir, '../..');
-  const pkg = findComponentPackage(basename(packageDir), { root });
-  if (!pkg) {
-    throw new Error(`No CSS package found at ${packageDir}`);
-  }
-
-  const packageJson = resolve(packageDir, 'package.json');
+  const { packageDir, root, packages, pkg } = loadOwnPackage(packageUrl, 'CSS');
   const stylesheetDir = dirname(pkg.sourceEntry);
   const stylesheetEntries = Object.fromEntries(
     readdirSync(stylesheetDir, { withFileTypes: true })
@@ -95,14 +163,7 @@ export function createCssViteConfig(packageUrl) {
   }
 
   return {
-    plugins: [
-      {
-        name: 'copy-package-json',
-        closeBundle() {
-          copyFileSync(packageJson, resolve(pkg.distDir, 'package.json'));
-        },
-      },
-    ],
+    plugins: [copyPackageJsonPlugin(packageDir, pkg.distDir)],
     build: {
       cssCodeSplit: true,
       lib: {
@@ -113,7 +174,7 @@ export function createCssViteConfig(packageUrl) {
       emptyOutDir: true,
     },
     resolve: {
-      alias: listComponentStylesheetAliases({ root }),
+      alias: listComponentStylesheetAliases({ root, packages }),
     },
   };
 }

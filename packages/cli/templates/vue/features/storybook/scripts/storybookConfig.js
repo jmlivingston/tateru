@@ -1,5 +1,5 @@
 import vue from '@vitejs/plugin-vue';
-import { listComponentPackages, listComponentStylesheetAliases } from './packageInfo.js';
+import { listComponentStylesheetAliases, readComponentPackages } from './packageInfo.js';
 
 export const sharedStorybookConfig = {
   addons: ['@storybook/addon-docs'],
@@ -7,6 +7,7 @@ export const sharedStorybookConfig = {
     name: '@storybook/vue3-vite',
   },
   async viteFinal(config) {
+    const packages = readComponentPackages();
     return {
       ...config,
       plugins: [...(config.plugins ?? []), vue()],
@@ -18,8 +19,8 @@ export const sharedStorybookConfig = {
         ...config.resolve,
         alias: {
           ...config.resolve?.alias,
-          ...listComponentStylesheetAliases(),
-          ...Object.fromEntries(listComponentPackages().map(({ npmName, sourceEntry }) => [npmName, sourceEntry])),
+          ...listComponentStylesheetAliases({ packages }),
+          ...Object.fromEntries(packages.map(({ npmName, sourceEntry }) => [npmName, sourceEntry])),
         },
       },
     };

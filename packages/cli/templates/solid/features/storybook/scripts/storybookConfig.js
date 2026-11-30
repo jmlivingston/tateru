@@ -1,4 +1,4 @@
-import { listComponentPackages, listComponentStylesheetAliases } from './packageInfo.js';
+import { listComponentStylesheetAliases, readComponentPackages } from './packageInfo.js';
 
 /**
  * Shared Storybook configuration
@@ -10,6 +10,7 @@ export const sharedStorybookConfig = {
     name: 'storybook-solidjs-vite',
   },
   async viteFinal(config) {
+    const packages = readComponentPackages();
     return {
       ...config,
       build: {
@@ -21,8 +22,8 @@ export const sharedStorybookConfig = {
         ...config.resolve,
         alias: {
           ...config.resolve?.alias,
-          ...listComponentStylesheetAliases(),
-          ...Object.fromEntries(listComponentPackages().map(({ npmName, sourceEntry }) => [npmName, sourceEntry])),
+          ...listComponentStylesheetAliases({ packages }),
+          ...Object.fromEntries(packages.map(({ npmName, sourceEntry }) => [npmName, sourceEntry])),
         },
       },
     };

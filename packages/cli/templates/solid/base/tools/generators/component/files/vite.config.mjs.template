@@ -1,11 +1,26 @@
 <% if (tests) { %>import { defineConfig } from 'vitest/config';<% } else { %>import { defineConfig } from 'vite';<% } %>
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+<% if (tests) { %>import { env } from 'node:process';
+<% } %>import { fileURLToPath } from 'node:url';
 import solid from 'vite-plugin-solid';
-
+<% if (tests) { %>import { listComponentStylesheetAliases, readComponentPackages } from '../../scripts/packageInfo.js';
+<% } %>
 const root = fileURLToPath(new URL('.', import.meta.url));
 const output = fileURLToPath(new URL('../../dist/packages/<%= className %>/', import.meta.url));
 const extension = '<%= language === "typescript" ? "tsx" : "jsx" %>';
-
+const manifest = JSON.parse(readFileSync(`${root}package.json`, 'utf8'));
+// Declared dependencies, sibling workspace packages among them, are imported by the build, never bundled.
+const dependencies = ['solid-js', ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })];
+<% if (tests) { %>
+// Tests resolve sibling workspace packages to their sources: their entry points exist only in dist.
+function workspaceAliases() {
+  const packages = readComponentPackages();
+  return {
+    ...listComponentStylesheetAliases({ packages }),
+    ...Object.fromEntries(packages.map(({ npmName, sourceEntry }) => [npmName, sourceEntry])),
+  };
+}
+<% } %>
 export default defineConfig({
   root,
   plugins: [solid()],
@@ -19,11 +34,16 @@ export default defineConfig({
     outDir: output,
     emptyOutDir: true,
     rollupOptions: {
-      external: (id) => id === 'solid-js' || id.startsWith('solid-js/'),
+      external: (id) => dependencies.some((dependency) => id === dependency || id.startsWith(`${dependency}/`)),
     },
   },
-<% if (tests) { %>  test: {
+<% if (tests) { %>  resolve: {
+    alias: env.VITEST ? workspaceAliases() : {},
+  },
+  test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.{jsx,tsx}'],
+    include: ['src/**/*.test.{js,jsx,ts,tsx}'],
+    // @solidjs/testing-library must share the browser build of solid-js that the components under test get.
+    server: { deps: { inline: [/solid-js/, /@solidjs\/testing-library/] } },
   },
 <% } %>});

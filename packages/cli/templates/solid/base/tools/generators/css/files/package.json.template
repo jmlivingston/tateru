@@ -6,7 +6,7 @@
     "./style.css": "./styles.css",
     "./*.css": "./*.css"
   },
-  "files": ["styles.css"],
+  "files": ["*.css"],
   "sideEffects": ["*.css"],
   "license": "MIT"
 }

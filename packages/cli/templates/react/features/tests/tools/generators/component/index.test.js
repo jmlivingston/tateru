@@ -30,9 +30,10 @@ describe('component generator', () => {
     const packageJson = JSON.parse(tree.read('packages/MyThing/package.json', 'utf-8'));
     expect(packageJson.name).toBe('@example/my-thing');
     expect(packageJson.exports).toMatchObject({
+      './style.css': './MyThing.css',
       './*.css': './*.css',
     });
-    expect(packageJson.files).toContain('*.css');
+    expect(packageJson.files).toEqual(['index.js', 'index.mjs', '**/*.d.ts', '**/*.map', '*.css']);
     expect(JSON.parse(tree.read('packages/MyThing/project.json', 'utf-8'))).toMatchObject({
       name: 'myThing',
       sourceRoot: 'packages/MyThing/src',
@@ -65,7 +66,14 @@ describe('component generator', () => {
         'packages/MyThing/vite.config.mjs',
       ].sort(),
     );
-    expect(tree.read('packages/MyThing/tsconfig.json', 'utf-8')).toContain('dist/packages/MyThing');
+    const tsconfig = JSON.parse(tree.read('packages/MyThing/tsconfig.json', 'utf-8'));
+    expect(tsconfig.compilerOptions.outDir).toContain('dist/packages/MyThing');
+    expect(tsconfig.exclude).toEqual([
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'src/**/*.stories.ts',
+      'src/**/*.stories.tsx',
+    ]);
   });
 
   it('skips files and targets for disabled features', () => {
@@ -73,7 +81,9 @@ describe('component generator', () => {
     tree.write('package.json', JSON.stringify({ name: '@example/root' }));
     tree.write(
       'tateru.json',
-      JSON.stringify({ features: { prettier: false, eslint: false, stylelint: false, storybook: false, tests: false } }),
+      JSON.stringify({
+        features: { prettier: false, eslint: false, stylelint: false, storybook: false, tests: false },
+      }),
     );
     componentGenerator(tree, { name: 'MyThing' });
 
@@ -107,5 +117,23 @@ describe('component generator', () => {
     expect(() => componentGenerator(tree, { name: 'bad-name' })).toThrow(/PascalCase/);
     componentGenerator(tree, { name: 'MyThing' });
     expect(() => componentGenerator(tree, { name: 'MyThing' })).toThrow(/already exists/);
+  });
+
+  it('rejects names that collide with an existing workspace identity', () => {
+    const tree = createTreeWithEmptyWorkspace();
+    tree.write('package.json', JSON.stringify({ name: '@example/root' }));
+    tree.write('project.json', JSON.stringify({ name: 'example' }));
+    tree.write('packages/Legacy/package.json', JSON.stringify({ name: '@example/my-thing' }));
+    tree.write('packages/Docs/project.json', JSON.stringify({ name: 'otherThing' }));
+    tree.write('packages/Button/src/Button.css', '');
+
+    expect(() => componentGenerator(tree, { name: 'Root' })).toThrow(/root workspace package/);
+    expect(() => componentGenerator(tree, { name: 'Example' })).toThrow(/root workspace project/);
+    expect(() => componentGenerator(tree, { name: 'BUTTON' })).toThrow(/packages\/Button already exists/);
+    expect(() => componentGenerator(tree, { name: 'MyThing' })).toThrow(/@example\/my-thing already exists/);
+    expect(() => componentGenerator(tree, { name: 'OtherThing' })).toThrow(/otherThing already exists/);
+    expect(
+      tree.listChanges().some(({ path }) => /^packages\/(Root|Example|BUTTON|MyThing|OtherThing)\//.test(path)),
+    ).toBe(false);
   });
 });

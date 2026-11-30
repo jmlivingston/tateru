@@ -18,9 +18,14 @@ describe('Solid CSS generator', () => {
         'packages/DesignTokens/vite.config.mjs',
       ].sort(),
     );
-    expect(JSON.parse(tree.read('packages/DesignTokens/package.json', 'utf-8')).name).toBe(
-      '@example/design-tokens',
-    );
+    const packageJson = JSON.parse(tree.read('packages/DesignTokens/package.json', 'utf-8'));
+    expect(packageJson.name).toBe('@example/design-tokens');
+    expect(packageJson.exports).toEqual({
+      '.': './styles.css',
+      './style.css': './styles.css',
+      './*.css': './*.css',
+    });
+    expect(packageJson.files).toEqual(['*.css']);
   });
 
   it('rejects invalid and duplicate names', () => {
@@ -29,5 +34,11 @@ describe('Solid CSS generator', () => {
     expect(() => cssGenerator(tree, { name: 'bad-name' })).toThrow(/PascalCase/);
     cssGenerator(tree, { name: 'DesignTokens' });
     expect(() => cssGenerator(tree, { name: 'DesignTokens' })).toThrow(/already exists/);
+  });
+
+  it('rejects a name that collides with the root workspace package', () => {
+    const tree = createTreeWithEmptyWorkspace();
+    tree.write('package.json', JSON.stringify({ name: '@example/root' }));
+    expect(() => cssGenerator(tree, { name: 'Root' })).toThrow(/root workspace package/);
   });
 });

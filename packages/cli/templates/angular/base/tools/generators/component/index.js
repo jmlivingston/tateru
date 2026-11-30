@@ -1,28 +1,35 @@
-import { generateFiles, names, OverwriteStrategy, readJson } from '@nx/devkit';
+import { generateFiles, OverwriteStrategy, updateJson } from '@nx/devkit';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FEATURES, readFeatures } from '../features.js';
+import { resolvePackageNames } from '../packageNames.js';
 import { renderTargets } from '../targets.js';
 
-function getNpmScope(tree) {
-  const packageName = readJson(tree, 'package.json').name;
-  const scope = packageName?.match(/^(@[^/]+)\//)?.[1];
-  if (!scope) throw new Error('Root package.json name must use an npm scope (e.g., "@my-org/root")');
-  return scope;
+// ng-packagr compiles against the built output of sibling workspace packages, as in an Angular CLI
+// workspace: the sibling's entry point and declarations exist only in dist. Its build runs first
+// (targetDefaults.build.dependsOn in nx.json).
+function addTsconfigPath(tree, npmName, packageRoot) {
+  if (!tree.exists('tsconfig.json')) return;
+  updateJson(tree, 'tsconfig.json', (tsconfig) => {
+    tsconfig.compilerOptions = {
+      ...tsconfig.compilerOptions,
+      paths: { ...tsconfig.compilerOptions?.paths, [npmName]: [`./dist/${packageRoot}`] },
+    };
+    return tsconfig;
+  });
 }
 
 export default function componentGenerator(tree, { name, language = 'typescript' }) {
-  if (typeof name !== 'string' || !/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
-    throw new Error('Component name must be in PascalCase (e.g., Button, MyComponent)');
-  }
+  const packageNames = resolvePackageNames(tree, name, {
+    label: 'Component name',
+    examples: 'Button, MyComponent',
+  });
   if (language !== 'typescript') throw new Error('Angular components only support TypeScript');
 
   const packageRoot = `packages/${name}`;
-  if (tree.exists(`${packageRoot}/package.json`)) throw new Error(`Component package ${name} already exists`);
-
   const features = readFeatures(tree);
   const enabled = FEATURES.filter((feature) => features[feature]);
-  const substitutions = { ...names(name), ...features, npmScope: getNpmScope(tree), language, tmpl: '' };
+  const substitutions = { ...packageNames, ...features, language, tmpl: '' };
   substitutions.targets = renderTargets(substitutions);
   const folders = [
     'files',
@@ -35,4 +42,5 @@ export default function componentGenerator(tree, { name, language = 'typescript'
     const source = fileURLToPath(new URL(`./${folder}`, import.meta.url));
     if (existsSync(source)) generateFiles(tree, source, packageRoot, substitutions, options);
   }
+  addTsconfigPath(tree, `${packageNames.npmScope}/${packageNames.fileName}`, packageRoot);
 }

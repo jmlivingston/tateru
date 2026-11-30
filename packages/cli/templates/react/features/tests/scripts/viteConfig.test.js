@@ -61,6 +61,24 @@ describe('createComponentViteConfig', () => {
     expect(build.lib.cssFileName).toBe('MyThing');
   });
 
+  it('runs its dist side effects only for builds, never when a Vitest server closes', () => {
+    const root = createRepo({
+      MyThing: componentPackage('MyThing', 'myThing', '@example/my-thing'),
+      DesignTokens: {
+        ...componentPackage('DesignTokens', 'designTokens', '@example/design-tokens'),
+        'src/styles.css': ':root {}',
+      },
+    });
+    const component = configFor(root, 'MyThing').plugins.filter((plugin) => plugin.closeBundle);
+    const css = createCssViteConfig(
+      pathToFileURL(join(root, 'packages/DesignTokens/vite.config.mjs')).href,
+    ).plugins.filter((plugin) => plugin.closeBundle);
+
+    expect(component.map((plugin) => plugin.name)).toEqual(['copy-package-json', 'emit-types']);
+    expect(css.map((plugin) => plugin.name)).toEqual(['copy-package-json']);
+    expect([...component, ...css].every((plugin) => plugin.apply === 'build')).toBe(true);
+  });
+
   it('keeps peer dependencies and their subpaths out of the bundle', () => {
     const root = createLibraryRepo();
     const isExternal = configFor(root, 'MyThing').build.rolldownOptions.external;

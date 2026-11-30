@@ -13,7 +13,7 @@
     "./style.css": "./<%= className %>.css",
     "./*.css": "./*.css"
   },
-  "files": ["index.js", "index.mjs", "index.d.ts", "*.css"],
+  "files": ["index.js", "index.mjs", "index.d.ts", "*.map", "*.css"],
   "peerDependencies": {
     "vue": "^3.2.25"
   },

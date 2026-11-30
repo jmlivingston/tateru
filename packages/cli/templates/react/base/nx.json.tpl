@@ -34,12 +34,17 @@
       "{workspaceRoot}/scripts/storybookConfig.js",
 {{/storybook}}
       "{workspaceRoot}/scripts/packageInfo.js",
-      "{workspaceRoot}/scripts/viteConfig.js"
+      "{workspaceRoot}/scripts/viteConfig.js",
+{{#tests}}
+      "{workspaceRoot}/scripts/vitestSetup.js",
+{{/tests}}
+      "{workspaceRoot}/tsconfig.json",
+      "{workspaceRoot}/packages/*/src/**/*.css"
     ],
     "production": [
       "default",
-      "!{projectRoot}/**/*.test.{jsx,tsx}",
-      "!{projectRoot}/**/*.stories.{jsx,tsx}",
+      "!{projectRoot}/**/*.test.{js,jsx,ts,tsx,mjs}",
+      "!{projectRoot}/**/*.stories.{js,jsx,ts,tsx,mjs}",
       "!{projectRoot}/.storybook/**/*"
     ]
   },

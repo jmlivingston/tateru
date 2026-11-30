@@ -33,22 +33,32 @@ function readPackages(root) {
           npmName: packageJson.name,
           sourceEntry: findSourceEntry(root, projectJson.sourceRoot),
           distDir: join(root, 'dist', 'packages', dir),
+          packageJson,
         },
       };
     });
 }
 
-export function listComponentPackages({ root = REPO_ROOT } = {}) {
+/**
+ * Scan packages/ once and return the component package records, each carrying its parsed
+ * package.json. Pass the result as `packages` to the other helpers to avoid rescanning.
+ * Deliberately not memoized: generators add packages within a long-lived process.
+ */
+export function readComponentPackages({ root = REPO_ROOT } = {}) {
   return readPackages(root)
     .filter((pkg) => pkg.kind !== 'application')
     .map((pkg) => pkg.record);
 }
 
-export function listComponentStylesheetAliases({ root = REPO_ROOT } = {}) {
+export function listComponentPackages({ root = REPO_ROOT, packages = readComponentPackages({ root }) } = {}) {
+  // eslint-disable-next-line no-unused-vars
+  return packages.map(({ packageJson, ...record }) => record);
+}
+
+export function listComponentStylesheetAliases({ root = REPO_ROOT, packages = readComponentPackages({ root }) } = {}) {
   return Object.fromEntries(
-    listComponentPackages({ root }).flatMap(({ dir, npmName }) => {
+    packages.flatMap(({ dir, npmName, packageJson }) => {
       const sourceDir = join(root, 'packages', dir, 'src');
-      const packageJson = readManifest(root, dir, 'package.json');
       const rootExport = packageJson.exports?.['.'];
       const defaultStylesheet =
         typeof rootExport === 'string' && rootExport.endsWith('.css') ? 'styles.css' : `${dir}.css`;
@@ -67,11 +77,20 @@ export function listComponentStylesheetAliases({ root = REPO_ROOT } = {}) {
   );
 }
 
-export function findComponentPackage(input, { root = REPO_ROOT } = {}) {
+/**
+ * Loose, case-insensitive lookup by directory, project name or npm name, for user-typed input.
+ * Do not use it to identify a package from its own path: use findComponentPackageByDir.
+ */
+export function findComponentPackage(input, { root = REPO_ROOT, packages = readComponentPackages({ root }) } = {}) {
   const wanted = input.toLowerCase();
   return (
-    listComponentPackages({ root }).find(({ dir, projectName, npmName }) =>
+    packages.find(({ dir, projectName, npmName }) =>
       [dir, projectName, npmName, npmName.split('/').pop()].some((name) => name.toLowerCase() === wanted),
     ) ?? null
   );
+}
+
+/** Exact, case-sensitive lookup by directory name under packages/. */
+export function findComponentPackageByDir(dir, { root = REPO_ROOT, packages = readComponentPackages({ root }) } = {}) {
+  return packages.find((pkg) => pkg.dir === dir) ?? null;
 }

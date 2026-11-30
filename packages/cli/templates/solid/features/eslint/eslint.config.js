@@ -27,7 +27,7 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['**/*.test.{jsx,tsx}'],
+    files: ['**/*.test.{js,jsx,ts,tsx}'],
     languageOptions: { globals: globals.vitest },
   },
 ]);

@@ -14,7 +14,11 @@ describe('Solid component generator', () => {
     expect(paths).toContain('packages/MyThing/src/MyThing.test.jsx');
     expect(paths).not.toContain('packages/MyThing/tsconfig.build.json');
     expect(tree.read('packages/MyThing/vite.config.mjs', 'utf-8')).toContain('vite-plugin-solid');
-    expect(JSON.parse(tree.read('packages/MyThing/package.json', 'utf-8')).peerDependencies).toHaveProperty('solid-js');
+    const packageJson = JSON.parse(tree.read('packages/MyThing/package.json', 'utf-8'));
+    expect(packageJson.name).toBe('@example/my-thing');
+    expect(packageJson.peerDependencies).toHaveProperty('solid-js');
+    expect(packageJson.exports).toMatchObject({ './style.css': './index.css', './*.css': './*.css' });
+    expect(packageJson.files).toEqual(['index.js', 'index.cjs', 'index.css', '**/*.d.ts']);
   });
 
   it('emits declaration configuration only for TypeScript and omits disabled features', () => {
@@ -24,7 +28,14 @@ describe('Solid component generator', () => {
     expect(tree.listChanges().map(({ path }) => path)).toContain(
       'packages/TypedThing/tsconfig.build.json',
     );
-    expect(tree.read('packages/TypedThing/tsconfig.build.json', 'utf-8')).toContain('emitDeclarationOnly');
+    const tsconfig = JSON.parse(tree.read('packages/TypedThing/tsconfig.build.json', 'utf-8'));
+    expect(tsconfig.compilerOptions.emitDeclarationOnly).toBe(true);
+    expect(tsconfig.exclude).toEqual([
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'src/**/*.stories.ts',
+      'src/**/*.stories.tsx',
+    ]);
 
     const minimal = createTreeWithEmptyWorkspace();
     minimal.write('package.json', JSON.stringify({ name: '@example/root' }));
@@ -48,5 +59,25 @@ describe('Solid component generator', () => {
     expect(() => componentGenerator(tree, { name: 'bad-name' })).toThrow(/PascalCase/);
     componentGenerator(tree, { name: 'MyThing', language: 'javascript' });
     expect(() => componentGenerator(tree, { name: 'MyThing', language: 'javascript' })).toThrow(/already exists/);
+  });
+
+  it('rejects names that collide with an existing workspace identity', () => {
+    const tree = createTreeWithEmptyWorkspace();
+    tree.write('package.json', JSON.stringify({ name: '@example/root' }));
+    tree.write('project.json', JSON.stringify({ name: 'example' }));
+    tree.write('packages/Legacy/package.json', JSON.stringify({ name: '@example/my-thing' }));
+    tree.write('packages/Docs/project.json', JSON.stringify({ name: 'otherThing' }));
+    tree.write('packages/Button/src/Button.css', '');
+    tree.write('packages/Storybook/.storybook/main.mjs', '');
+
+    expect(() => componentGenerator(tree, { name: 'Root' })).toThrow(/root workspace package/);
+    expect(() => componentGenerator(tree, { name: 'Example' })).toThrow(/root workspace project/);
+    expect(() => componentGenerator(tree, { name: 'BUTTON' })).toThrow(/packages\/Button already exists/);
+    expect(() => componentGenerator(tree, { name: 'Storybook' })).toThrow(/packages\/Storybook already exists/);
+    expect(() => componentGenerator(tree, { name: 'MyThing' })).toThrow(/@example\/my-thing already exists/);
+    expect(() => componentGenerator(tree, { name: 'OtherThing' })).toThrow(/otherThing already exists/);
+    expect(
+      tree.listChanges().some(({ path }) => /^packages\/(Root|Example|BUTTON|MyThing|OtherThing)\//.test(path)),
+    ).toBe(false);
   });
 });

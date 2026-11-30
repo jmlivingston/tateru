@@ -9,12 +9,14 @@
       "import": "./index.mjs",
       "require": "./index.js"
     },
+    "./style.css": "./<%= className %>.css",
     "./*.css": "./*.css"
   },
   "files": [
     "index.js",
     "index.mjs",
-    "index.d.ts",
+    "**/*.d.ts",
+    "**/*.map",
     "*.css"
   ],
   "peerDependencies": {

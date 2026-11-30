@@ -1,36 +1,93 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { execFileSync } from 'child_process';
-import { copyFileSync, readFileSync, readdirSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
+import { createRequire } from 'module';
 import { basename, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { findComponentPackage, listComponentPackages, listComponentStylesheetAliases } from './packageInfo.js';
+import { findComponentPackageByDir, listComponentStylesheetAliases, readComponentPackages } from './packageInfo.js';
 
-export function createComponentViteConfig(packageUrl) {
+// Find a package by the exact directory of its own vite.config.mjs, scanning packages/ once.
+function loadOwnPackage(packageUrl, label) {
   const packageDir = dirname(fileURLToPath(packageUrl));
   const root = resolve(packageDir, '../..');
-  const pkg = findComponentPackage(basename(packageDir), { root });
-  if (!pkg) throw new Error(`No component package found at ${packageDir}`);
+  const packages = readComponentPackages({ root });
+  const pkg = findComponentPackageByDir(basename(packageDir), { packages });
+  if (!pkg) throw new Error(`No ${label} package found at ${packageDir}`);
+  return { packageDir, root, packages, pkg };
+}
 
-  const packageJsonPath = resolve(packageDir, 'package.json');
-  const peerDeps = Object.keys(JSON.parse(readFileSync(packageJsonPath, 'utf-8')).peerDependencies ?? {});
-  const componentPackages = listComponentPackages({ root });
+// Only for real builds: closeBundle also fires when a dev server closes, i.e. after every Vitest run.
+function libraryMetadataPlugin({ packageDir, distDir, onBuilt }) {
+  return {
+    name: 'copy-library-metadata',
+    apply: 'build',
+    closeBundle(error) {
+      if (error) return;
+      onBuilt?.();
+      copyFileSync(resolve(packageDir, 'package.json'), resolve(distDir, 'package.json'));
+    },
+  };
+}
+
+/**
+ * Type-check the workspace with svelte-check. Sibling workspace packages are mapped to their sources
+ * (their declarations exist only in dist, and maybe not yet) through a generated tsconfig that extends
+ * the root one. It is written under dist/ so `types` and `extends` still resolve from the workspace.
+ */
+function checkTypes({ root, packages, pkg }) {
+  const ts = createRequire(import.meta.url)('typescript');
+  const rootTsconfig = resolve(root, 'tsconfig.json');
+  const { options } = ts.getParsedCommandLineOfConfigFile(
+    rootTsconfig,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic(diagnostic) {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+      },
+    },
+  );
+  // `paths` replaces the inherited value instead of merging, so the root's own entries are carried over.
+  const pathsBase = options.baseUrl ?? options.pathsBasePath ?? root;
+  const ownPaths = Object.entries(options.paths ?? {}).map(([pattern, targets]) => [
+    pattern,
+    targets.map((target) => resolve(pathsBase, target)),
+  ]);
+  const siblingPaths = packages
+    .filter(({ sourceEntry }) => existsSync(sourceEntry))
+    .map(({ npmName, sourceEntry }) => [npmName, [sourceEntry]]);
+
+  const tsconfig = resolve(root, 'dist/.svelte-check', `${pkg.dir}.tsconfig.json`);
+  mkdirSync(dirname(tsconfig), { recursive: true });
+  writeFileSync(
+    tsconfig,
+    JSON.stringify({
+      extends: rootTsconfig,
+      compilerOptions: { paths: Object.fromEntries([...siblingPaths, ...ownPaths]) },
+    }),
+  );
+  execFileSync(resolve(root, 'node_modules/.bin/svelte-check'), ['--tsconfig', tsconfig], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+}
+
+export function createComponentViteConfig(packageUrl) {
+  const { packageDir, root, packages, pkg } = loadOwnPackage(packageUrl, 'component');
+  const peerDeps = Object.keys(pkg.packageJson.peerDependencies ?? {});
+  const sourceAliases = Object.fromEntries(packages.map((p) => [p.npmName, p.sourceEntry]));
 
   return {
     plugins: [
       svelte({ configFile: resolve(root, 'svelte.config.js') }),
-      {
-        name: 'copy-library-metadata',
-        closeBundle() {
-          if (!process.env.VITEST && pkg.sourceEntry.endsWith('.ts')) {
-            execFileSync(resolve(root, 'node_modules/.bin/svelte-check'), ['--tsconfig', resolve(root, 'tsconfig.json')], {
-              cwd: root,
-              stdio: 'inherit',
-            });
-          }
-          copyFileSync(packageJsonPath, resolve(pkg.distDir, 'package.json'));
+      libraryMetadataPlugin({
+        packageDir,
+        distDir: pkg.distDir,
+        onBuilt() {
+          if (pkg.sourceEntry.endsWith('.ts')) checkTypes({ root, packages, pkg });
           copyFileSync(resolve(packageDir, 'src/index.d.ts'), resolve(pkg.distDir, 'index.d.ts'));
         },
-      },
+      }),
     ],
     build: {
       sourcemap: true,
@@ -49,10 +106,8 @@ export function createComponentViteConfig(packageUrl) {
     resolve: {
       ...(process.env.VITEST ? { conditions: ['browser'] } : {}),
       alias: {
-        ...listComponentStylesheetAliases({ root }),
-        ...(process.env.VITEST
-          ? Object.fromEntries(componentPackages.map(({ npmName, sourceEntry }) => [npmName, sourceEntry]))
-          : {}),
+        ...listComponentStylesheetAliases({ root, packages }),
+        ...(process.env.VITEST ? sourceAliases : {}),
       },
     },
 {{#tests}}
@@ -71,12 +126,7 @@ export function createComponentViteConfig(packageUrl) {
 }
 
 export function createCssViteConfig(packageUrl) {
-  const packageDir = dirname(fileURLToPath(packageUrl));
-  const root = resolve(packageDir, '../..');
-  const pkg = findComponentPackage(basename(packageDir), { root });
-  if (!pkg) throw new Error(`No CSS package found at ${packageDir}`);
-
-  const packageJson = resolve(packageDir, 'package.json');
+  const { packageDir, root, packages, pkg } = loadOwnPackage(packageUrl, 'CSS');
   const stylesheetDir = dirname(pkg.sourceEntry);
   const stylesheetEntries = Object.fromEntries(
     readdirSync(stylesheetDir, { withFileTypes: true })
@@ -89,18 +139,13 @@ export function createCssViteConfig(packageUrl) {
   }
 
   return {
-    plugins: [{
-      name: 'copy-library-metadata',
-      closeBundle() {
-        copyFileSync(packageJson, resolve(pkg.distDir, 'package.json'));
-      },
-    }],
+    plugins: [libraryMetadataPlugin({ packageDir, distDir: pkg.distDir })],
     build: {
       cssCodeSplit: true,
       lib: { entry: stylesheetEntries, formats: ['es'] },
       outDir: pkg.distDir,
       emptyOutDir: true,
     },
-    resolve: { alias: listComponentStylesheetAliases({ root }) },
+    resolve: { alias: listComponentStylesheetAliases({ root, packages }) },
   };
 }

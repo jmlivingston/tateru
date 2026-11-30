@@ -33,13 +33,19 @@
 {{#storybook}}
       "{workspaceRoot}/scripts/storybookConfig.js",
 {{/storybook}}
+{{#tests}}
+      "{workspaceRoot}/scripts/vitestSetup.js",
+{{/tests}}
       "{workspaceRoot}/scripts/packageInfo.js",
-      "{workspaceRoot}/scripts/viteConfig.js"
+      "{workspaceRoot}/scripts/viteConfig.js",
+      "{workspaceRoot}/svelte.config.js",
+      "{workspaceRoot}/tsconfig.json",
+      "{workspaceRoot}/packages/*/src/**/*.css"
     ],
     "production": [
       "default",
-      "!{projectRoot}/**/*.test.{js,ts}",
-      "!{projectRoot}/**/*.stories.{js,ts}",
+      "!{projectRoot}/**/*.test.{js,ts,mjs}",
+      "!{projectRoot}/**/*.stories.{js,ts,mjs,svelte}",
       "!{projectRoot}/.storybook/**/*"
     ]
   },

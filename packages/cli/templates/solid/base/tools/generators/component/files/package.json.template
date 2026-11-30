@@ -15,7 +15,7 @@
     "./style.css": "./index.css",
     "./*.css": "./*.css"
   },
-  "files": ["index.js", "index.cjs", "index.css", "*.d.ts"],
+  "files": ["index.js", "index.cjs", "index.css", "**/*.d.ts"],
   "peerDependencies": {
     "solid-js": "^1.9.16"
   },

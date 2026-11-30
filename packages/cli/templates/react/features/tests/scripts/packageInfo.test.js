@@ -1,6 +1,11 @@
 import { join } from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findComponentPackage, listComponentPackages, listComponentStylesheetAliases } from './packageInfo.js';
+import {
+  findComponentPackage,
+  findComponentPackageByDir,
+  listComponentPackages,
+  listComponentStylesheetAliases,
+} from './packageInfo.js';
 import { componentPackage, createRepo, removeRepos, storybookPackage } from './testRepo.js';
 
 afterEach(removeRepos);
@@ -89,6 +94,18 @@ describe('findComponentPackage', () => {
   it('does not find Storybook', () => {
     const root = createMyThingRepo();
     expect(findComponentPackage('Storybook', { root })).toBeNull();
+  });
+});
+
+describe('findComponentPackageByDir', () => {
+  it('matches the directory name exactly', () => {
+    const root = createRepo({
+      MyThing: componentPackage('MyThing', 'myThing', '@example/my-thing'),
+    });
+    expect(findComponentPackageByDir('MyThing', { root })?.npmName).toBe('@example/my-thing');
+    expect(findComponentPackageByDir('Mything', { root })).toBeNull();
+    expect(findComponentPackageByDir('myThing', { root })).toBeNull();
+    expect(findComponentPackageByDir('@example/my-thing', { root })).toBeNull();
   });
 });
 

@@ -15,17 +15,23 @@
 {{/storybook}}
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
-    "sharedGlobals": ["{workspaceRoot}/scripts/**/*"],
+    "sharedGlobals": [
+      "{workspaceRoot}/scripts/buildPackage.js",
+      "{workspaceRoot}/scripts/copyCssPackage.js",
+      "{workspaceRoot}/scripts/packageInfo.js",
+      "{workspaceRoot}/tsconfig.json"
+    ],
     "production": [
       "default",
-      "!{projectRoot}/**/*.test.{jsx,tsx}",
-      "!{projectRoot}/**/*.stories.{jsx,tsx}",
+      "!{projectRoot}/**/*.test.{js,jsx,ts,tsx,mjs}",
+      "!{projectRoot}/**/*.stories.{js,jsx,ts,tsx,mjs}",
       "!{projectRoot}/.storybook/**/*"
     ]
   },
   "targetDefaults": {
     "build": {
       "cache": true,
+      "inputs": ["production", "^production"],
       "outputs": ["{workspaceRoot}/dist/{projectRoot}"]
     }
   },

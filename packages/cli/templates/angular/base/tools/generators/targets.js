@@ -8,7 +8,7 @@ export function renderTargets({ className, prettier, eslint, stylelint, tests, i
   const targets = {
     build: isCss
       ? commandTarget(`node scripts/copyCssPackage.js ${cwd}`)
-      : commandTarget(`ng-packagr -p ${cwd}/ng-package.json`),
+      : commandTarget(`ng-packagr -p ${cwd}/ng-package.json -c ${cwd}/tsconfig.lib.json`),
     ...(prettier && { format: commandTarget('prettier --write .', cwd) }),
     ...(tests && !isCss && {
       test: commandTarget(`vitest run --config ${cwd}/vite.config.mjs`),

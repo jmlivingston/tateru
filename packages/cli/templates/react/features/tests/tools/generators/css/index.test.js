@@ -41,4 +41,10 @@ describe('CSS package generator', () => {
     cssGenerator(tree, { name: 'DesignTokens' });
     expect(() => cssGenerator(tree, { name: 'DesignTokens' })).toThrow(/already exists/);
   });
+
+  it('rejects a name that collides with the root workspace package', () => {
+    const tree = createTreeWithEmptyWorkspace();
+    tree.write('package.json', JSON.stringify({ name: '@example/root' }));
+    expect(() => cssGenerator(tree, { name: 'Root' })).toThrow(/root workspace package/);
+  });
 });

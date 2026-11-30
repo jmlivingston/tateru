@@ -1,33 +1,106 @@
 import vue from '@vitejs/plugin-vue';
 import { execFileSync } from 'child_process';
-import { copyFileSync, readFileSync, readdirSync } from 'fs';
-import { basename, dirname, resolve } from 'path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { createRequire } from 'module';
+import { basename, dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { findComponentPackage, listComponentPackages, listComponentStylesheetAliases } from './packageInfo.js';
+import { findComponentPackageByDir, listComponentStylesheetAliases, readComponentPackages } from './packageInfo.js';
 
-export function createComponentViteConfig(packageUrl) {
+// Find a package by the exact directory of its own vite.config.mjs, scanning packages/ once.
+function loadOwnPackage(packageUrl, label) {
   const packageDir = dirname(fileURLToPath(packageUrl));
   const root = resolve(packageDir, '../..');
-  const pkg = findComponentPackage(basename(packageDir), { root });
-  if (!pkg) throw new Error(`No component package found at ${packageDir}`);
+  const packages = readComponentPackages({ root });
+  const pkg = findComponentPackageByDir(basename(packageDir), { packages });
+  if (!pkg) throw new Error(`No ${label} package found at ${packageDir}`);
+  return { packageDir, root, packages, pkg };
+}
 
-  const packageJsonPath = resolve(packageDir, 'package.json');
-  const peerDeps = Object.keys(JSON.parse(readFileSync(packageJsonPath, 'utf-8')).peerDependencies ?? {});
-  const componentPackages = listComponentPackages({ root });
+// Only for real builds: closeBundle also fires when a dev server closes, i.e. after every Vitest run.
+function copyPackageJsonPlugin(packageDir, distDir) {
+  return {
+    name: 'copy-package-json',
+    apply: 'build',
+    closeBundle(error) {
+      if (error) return;
+      copyFileSync(resolve(packageDir, 'package.json'), resolve(distDir, 'package.json'));
+    },
+  };
+}
+
+// The declaration entry of a workspace package in its sources: index.ts, else the index.d.ts every component has.
+function findTypesEntry(sourceEntry) {
+  if (sourceEntry.endsWith('.ts')) return sourceEntry;
+  const declaration = join(dirname(sourceEntry), 'index.d.ts');
+  return existsSync(declaration) ? declaration : null;
+}
+
+/**
+ * Type-check the workspace with vue-tsc. Sibling workspace packages are mapped to their sources:
+ * their package.json "types" point at files that exist only in dist. The mapping depends on the
+ * packages present, so it lives in a temporary tsconfig that extends the root one. Nothing is emitted.
+ */
+function checkTypes({ root, packages, pkg }) {
+  const rootTsconfig = resolve(root, 'tsconfig.json');
+  const ts = createRequire(import.meta.url)('typescript');
+  const { options } = ts.getParsedCommandLineOfConfigFile(
+    rootTsconfig,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+      },
+    },
+  );
+  // "paths" is replaced, not merged, by an extending config, so the root's own entries are carried over.
+  const pathsBase = options.baseUrl ?? options.pathsBasePath ?? root;
+  const ownPaths = Object.fromEntries(
+    Object.entries(options.paths ?? {}).map(([pattern, targets]) => [
+      pattern,
+      targets.map((target) => resolve(pathsBase, target)),
+    ]),
+  );
+  const siblingPaths = Object.fromEntries(
+    packages.flatMap(({ npmName, sourceEntry }) => {
+      const entry = findTypesEntry(sourceEntry);
+      return entry ? [[npmName, [entry]]] : [];
+    }),
+  );
+
+  // Inside node_modules so the root's "types" still resolve and a leftover is never committed.
+  const tsconfig = resolve(root, 'node_modules/.cache/tateru', `tsconfig.${pkg.dir}.json`);
+  mkdirSync(dirname(tsconfig), { recursive: true });
+  writeFileSync(
+    tsconfig,
+    JSON.stringify({ extends: rootTsconfig, compilerOptions: { paths: { ...siblingPaths, ...ownPaths } } }, null, 2),
+  );
+  try {
+    execFileSync(resolve(root, 'node_modules/.bin/vue-tsc'), ['--noEmit', '--project', tsconfig], {
+      cwd: root,
+      stdio: 'inherit',
+    });
+  } finally {
+    rmSync(tsconfig, { force: true });
+  }
+}
+
+export function createComponentViteConfig(packageUrl) {
+  const { packageDir, root, packages, pkg } = loadOwnPackage(packageUrl, 'component');
+  const peerDeps = Object.keys(pkg.packageJson.peerDependencies ?? {});
+  const sourceAliases = Object.fromEntries(packages.map((p) => [p.npmName, p.sourceEntry]));
+  const stylesheetAliases = listComponentStylesheetAliases({ root, packages });
 
   return {
     plugins: [
       vue(),
+      copyPackageJsonPlugin(packageDir, pkg.distDir),
       {
-        name: 'copy-library-metadata',
-        closeBundle() {
-          if (!process.env.VITEST && pkg.sourceEntry.endsWith('.ts')) {
-            execFileSync(resolve(root, 'node_modules/.bin/vue-tsc'), ['--noEmit', '--project', resolve(root, 'tsconfig.json')], {
-              cwd: root,
-              stdio: 'inherit',
-            });
-          }
-          copyFileSync(packageJsonPath, resolve(pkg.distDir, 'package.json'));
+        name: 'emit-types',
+        apply: 'build',
+        closeBundle(error) {
+          if (error) return;
+          if (pkg.sourceEntry.endsWith('.ts')) checkTypes({ root, packages, pkg });
           copyFileSync(resolve(packageDir, 'src/index.d.ts'), resolve(pkg.distDir, 'index.d.ts'));
         },
       },
@@ -48,10 +121,8 @@ export function createComponentViteConfig(packageUrl) {
     },
     resolve: {
       alias: {
-        ...listComponentStylesheetAliases({ root }),
-        ...(process.env.VITEST
-          ? Object.fromEntries(componentPackages.map(({ npmName, sourceEntry }) => [npmName, sourceEntry]))
-          : {}),
+        ...stylesheetAliases,
+        ...(process.env.VITEST ? sourceAliases : {}),
       },
     },
 {{#tests}}
@@ -65,12 +136,7 @@ export function createComponentViteConfig(packageUrl) {
 }
 
 export function createCssViteConfig(packageUrl) {
-  const packageDir = dirname(fileURLToPath(packageUrl));
-  const root = resolve(packageDir, '../..');
-  const pkg = findComponentPackage(basename(packageDir), { root });
-  if (!pkg) throw new Error(`No CSS package found at ${packageDir}`);
-
-  const packageJson = resolve(packageDir, 'package.json');
+  const { packageDir, root, packages, pkg } = loadOwnPackage(packageUrl, 'CSS');
   const stylesheetDir = dirname(pkg.sourceEntry);
   const stylesheetEntries = Object.fromEntries(
     readdirSync(stylesheetDir, { withFileTypes: true })
@@ -83,18 +149,13 @@ export function createCssViteConfig(packageUrl) {
   }
 
   return {
-    plugins: [{
-      name: 'copy-library-metadata',
-      closeBundle() {
-        copyFileSync(packageJson, resolve(pkg.distDir, 'package.json'));
-      },
-    }],
+    plugins: [copyPackageJsonPlugin(packageDir, pkg.distDir)],
     build: {
       cssCodeSplit: true,
       lib: { entry: stylesheetEntries, formats: ['es'] },
       outDir: pkg.distDir,
       emptyOutDir: true,
     },
-    resolve: { alias: listComponentStylesheetAliases({ root }) },
+    resolve: { alias: listComponentStylesheetAliases({ root, packages }) },
   };
 }

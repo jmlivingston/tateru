@@ -5,6 +5,8 @@ import angular from '@analogjs/vite-plugin-angular';
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [angular()],
+  // Sibling workspace packages resolve through the root tsconfig.json paths, to their build output.
+  resolve: { tsconfigPaths: true },
   test: {
     environment: 'jsdom',
     globals: true,
