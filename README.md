@@ -2,15 +2,18 @@
 
 Nx workspace for the tateru tools.
 
-Generate React, Angular, Vue, Svelte or Solid component libraries:
+Generate React, Angular, Vue, Svelte or Solid component libraries. Run this from
+the directory where the new project directory should be created:
 
 ```sh
 npx jmlivingston/tateru
 ```
 
-Run in an empty project directory to create a workspace, or in an existing
-tateru workspace to add a component. Angular requires TypeScript; other frameworks
-support JavaScript or TypeScript. Storybook is offered for all except Solid.
+Tateru first asks for a project name, creates a directory with that name, and
+then scaffolds the workspace inside it. Angular requires TypeScript; other
+frameworks support JavaScript or TypeScript. Storybook is offered for all except
+Solid. Run `npm run create-component -- --name=MyThing` inside a generated
+workspace to add another component.
 
 ## CLI workflow
 

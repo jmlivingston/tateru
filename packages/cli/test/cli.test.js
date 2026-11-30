@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { content, fill } from '../src/content.js';
 import { detectLanguage, detectPackageManager, detectWorkspace, hasComponentsDir } from '../src/detect.js';
+import { createProjectDirectory, validateProjectName } from '../src/index.js';
 import { toKebab, toPascal, isValidName } from '../src/names.js';
 import {
   ensurePackageJson,
@@ -43,6 +44,18 @@ test('name helpers', () => {
   assert.equal(toKebab('my_cool-thing'), 'my-cool-thing');
   assert.equal(isValidName('1abc'), false);
   assert.equal(isValidName('Button'), true);
+});
+
+test('creates a normalized project directory and rejects existing paths', () => {
+  const root = tmp();
+  assert.equal(validateProjectName(root, ''), content.validation.required);
+  assert.equal(validateProjectName(root, '1invalid'), content.validation.invalidName);
+
+  const project = createProjectDirectory(root, 'My Cool Project');
+  assert.equal(project, join(root, 'my-cool-project'));
+  assert.ok(statSync(project).isDirectory());
+  assert.equal(validateProjectName(root, 'my cool project'), 'my-cool-project already exists.');
+  assert.throws(() => createProjectDirectory(root, 'my cool project'), /already exists/);
 });
 
 test('detects no workspace in an empty directory', () => {

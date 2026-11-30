@@ -2,6 +2,7 @@
   "intro": "Component generator",
   "cancelled": "Operation cancelled.",
   "prompts": {
+    "projectName": "What is your project name?",
     "isMonorepo": "Will this be a monorepo?",
     "yes": "Yes",
     "no": "No",
@@ -9,7 +10,7 @@
     "packagesDir": "Where would you like packages to be added?",
     "componentsDir": "Where is your components directory? (Type '.' if you'd like this at your root directory.)",
     "framework": "What framework would you like to use?",
-    "componentName": "What is your component name?",
+    "componentName": "What is your first component name? You can add additional ones later.",
     "language": "Would you like to use TypeScript or JavaScript?"
   },
   "defaults": {

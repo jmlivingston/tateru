@@ -1,22 +1,23 @@
 # Getting started
 
-Run tateru from an empty project directory:
+Run tateru from the directory where you want to create a new project:
 
 ```sh
 npx jmlivingston/tateru
 ```
 
-Choose your framework, package manager, language and optional tools, then name your first component.
-Angular uses TypeScript. Storybook is not offered for Solid.
+Enter the project name first. Tateru creates a normalized child directory, then asks for the framework,
+package manager, language and optional tools before naming the first component. Angular uses TypeScript.
+Storybook is not offered for Solid.
 
 ::: tip
-Existing workspaces reuse their tooling choices. Select the same framework;
-language is detected when possible.
+The project directory name is normalized to kebab-case. For example, `My Components` creates
+`my-components/`.
 :::
 
 ## Add another component
 
-Run tateru again, or use the generated workspace's Nx generator:
+From inside the generated workspace, use its Nx generator:
 
 ```sh
 npm run create-component -- --name=MyComponent --language=typescript

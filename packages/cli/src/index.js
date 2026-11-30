@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { content, fill } from './content.js';
 import { detectLanguage, detectPackageManager, detectWorkspace } from './detect.js';
-import { isValidName, toPascal } from './names.js';
+import { isValidName, toKebab, toPascal } from './names.js';
 import {
   generateArgs,
   generateComponent,
@@ -28,6 +28,29 @@ const ask = async (promise) => {
 };
 
 const options = (entries) => Object.entries(entries).map(([value, { label }]) => ({ value, label }));
+
+export const validateProjectName = (cwd, value) => {
+  if (!value?.trim()) return validation.required;
+  if (!isValidName(value)) return validation.invalidName;
+  const directory = toKebab(value);
+  if (existsSync(join(cwd, directory))) return fill(validation.exists, { path: directory });
+};
+
+const askProjectName = (cwd) =>
+  ask(
+    p.text({
+      message: prompts.projectName,
+      validate: (value) => validateProjectName(cwd, value),
+    }),
+  );
+
+export const createProjectDirectory = (cwd, name) => {
+  const error = validateProjectName(cwd, name);
+  if (error) throw new Error(error);
+  const projectCwd = join(cwd, toKebab(name));
+  mkdirSync(projectCwd);
+  return projectCwd;
+};
 
 const askName = (cwd, dir, toFolder) =>
   ask(
@@ -126,7 +149,7 @@ const runWorkspace = async (cwd, workspace, framework) => {
     fill(messages.workspaceSummary, {
       framework: content.frameworks[framework].label,
       name: toPascal(name),
-      path: join(dir, toPascal(name)),
+      path: join(cwd, dir, toPascal(name)),
     }),
   );
 };
@@ -134,8 +157,10 @@ const runWorkspace = async (cwd, workspace, framework) => {
 export const main = async (cwd = process.cwd()) => {
   p.intro(content.intro);
 
-  const workspace = detectWorkspace(cwd);
+  const projectName = await askProjectName(cwd);
+  const projectCwd = createProjectDirectory(cwd, projectName);
+  const workspace = detectWorkspace(projectCwd);
   const framework = await ask(p.select({ message: prompts.framework, options: options(content.frameworks) }));
 
-  await runWorkspace(cwd, workspace, framework);
+  await runWorkspace(projectCwd, workspace, framework);
 };

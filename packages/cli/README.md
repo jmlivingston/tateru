@@ -4,9 +4,14 @@ Interactive CLI that scaffolds a component for your framework, optionally inside
 
 ## Usage
 
+Run from the directory where the new project should be created:
+
 ```sh
 npx @tateru/cli
 ```
+
+Tateru asks for a project name and creates a normalized child directory before
+scaffolding the workspace.
 
 1. **Framework**: React, Angular, Vue, Svelte or Solid.
 2. **Workspace**: creates an [Nx](https://nx.dev) component library and generates the first component with the workspace's own Nx generator:
@@ -15,7 +20,7 @@ npx @tateru/cli
    - you choose whether to add Prettier, ESLint, Stylelint, Storybook and unit tests (Vitest and Testing Library); the choice is saved in `tateru.json` so later `create-component` runs only generate matching files (stories, tests, and `format`, `lint`, `lint-style` and `test` targets);
    - existing files are never overwritten, and an existing `package.json` is merged (it becomes `"type": "module"` and its name is scoped, e.g. `@my-app/root`);
    - Storybook is offered for React, Angular, Vue and Svelte. Solid does not have an official Storybook integration, so that option is omitted;
-   - run it again with the same framework to add more components, or use `npm run create-component -- --name=MyThing`.
+   - use `npm run create-component -- --name=MyThing` inside the generated workspace to add more components.
 3. **Component name**: any case; generated package folders use PascalCase and include a same-named CSS file.
 
 All frameworks now create full workspaces under `packages/`; the earlier standalone
@@ -30,7 +35,9 @@ From the repository root:
 ```sh
 npm install
 npm test
-node packages/cli/bin/index.js   # run in an empty directory to try it
+mkdir /tmp/tateru-test
+cd /tmp/tateru-test
+node /path/to/tateru/packages/cli/bin/index.js
 ```
 
 Use `npm run create-component -- --name=MyThing --language=typescript` to generate
