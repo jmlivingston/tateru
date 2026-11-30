@@ -1,5 +1,6 @@
 # tateru
 
+test
 Nx workspace for the tateru tools.
 
 Generate React, Angular, Vue, Svelte or Solid component libraries. Run this from
