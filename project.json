@@ -8,6 +8,12 @@
         "command": "eslint ."
       }
     },
+    "lint-fix": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint . --fix"
+      }
+    },
     "format": {
       "executor": "nx:run-commands",
       "options": {
